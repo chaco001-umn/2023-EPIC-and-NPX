@@ -1,0 +1,323 @@
+---
+title: "B-ALL proteomic and epigenetic analysis"
+author: "Chacón"
+date: "2023-10-05"
+output: 
+  html_document:
+    toc: true
+    toc_float:
+      collapsed: false
+    number_sections: false
+    toc_depth: 2
+fig-cap-location: top
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+**Abstract**
+
+B-ALL patients with obesity have worse outcomes than patients without obesity, and it is hypothesized that a higher inflammatory response due to obesity causes the poorer outlook. This study explored protein expression in the four groups of patients using multiple O-Link kits with markers for various categories of proteins, including inflammatory. Additionally, it explored whether there was an epigenetic effect of obesity by examining DNA methylation using Illumina EPIC arrays on the B-ALL patients only. Almost 1/3 of the proteins assayed differed significantly depending on whether the patient had B-ALL. However, only four proteins varied as a function of a binary bmi variable (bmiz > 1), and only two proteins (Furin, NOMO1) varied as a function of bmi category differently in B-ALL and control patients. Consistent with the negligible effect of bmi on protein expression, out of the 700k methylation probes examined, only ~25 differed as a function of bmi category. From these data, we can conclude that there is a strong global response of B-ALL on protein expression, but that bmi does not cause a strong global response. 
+
+# Proteomics (O-Link NPX analysis)
+
+## Introduction
+
+To analyze protein expression, O-Link was used. O-Link quantifies protein expression in two steps: probe hybridization and then sequencing. In the probe hybridization step, paired, targeted antibodies are used; when a correct pair binds the protein, the antibodies' attached, barcoded oligonucleotides are cleaved and released for collection. These collected barcodes are sequenced and mapped to the the protein-barcode library to determine protein expression "counts." The O-Link software converts these into continuously-valued, log-scaled, "NPX" values. O-Link's software applies t-tests to these NPX values when comparing two groups, i.e. O-Link expect NPX values to be approximately normally distributed.
+
+Different proteins are analyzed in parallel by O-Link and are refered to as different "assays" in O-Link's documents. Therefore in this report, "assays" refer to the different proteins tested. 
+
+Two main approaches were used to test the hypotheses that disease status and weight category influenced protein expression: unsupervised clustering (hiearchical clustering and PCA), and differential expression testing. These are reported sequentially. 
+
+Additionally, I settled upon using linear models to analyze this data. That decision was the result of comparing a non-parametric (Wilcox sign-rank) and parametric (t-test) test on the effect of disease status on NPX expression. This comparison was made because some of the assay data were non-normally distributed, or had unequal variances between groups. Nevertheless, the results between the non-parametric and parametric approach were highly similar, and the parametric approach allowed me to test more informative statistical hypotheses. This comparison is under the main results under "Supp: non-parametric assessment". 
+
+## Results: unsupervised clustering
+
+These analyses were done in `NPX_clustering.R`
+
+**Take-home** Samples clearly separate by disease status, but not by bmiz.
+
+### Hierarchical Clustering
+
+After QC, 239 protein assays remained. The NPX data for these assays was clustered by sample and by assay using `hclust`. This was done with two different inputs. First, the raw NPX data without any transformation (Figure 1, left).
+
+For the right heatmap, the data were transformed into z-scores within each assay, to emphasize inter-sample differences. Additionally, the data were "Winsorized" within each assay, which changes any value more extreme than the 5th or 95th percentile into that percentile (Figure 1, right). I did this because there were often outliers which masked the overall trends otherwise.
+
+Note the in both cases, the disease categories cluster separately, but that there is no obvious bmiz trend.
+
+A sample correlation matrix was made using Pearson's R2 values calculated from the raw NPX values, and this was subjected to hierarchical clustering (Figure 2). This map is useful as a companion to the previous heatmaps by observing how similar intra-disease samples are to each other (i.e. note that the control samples had high R2 with each other, but the B-ALL samples had low inter-sample R-2, and separate clusters). 
+
+Finally, a heatmap was generated that sorted the sample columns based on disease status then bmi, which shows a lack of strong association between bmi and expression (Figure 3). 
+
+<br>
+
+![**Figure 1. Heatmaps of NPX data subjected to unsupervised clustering.** *Rows are different protein assays, columns are different samples. The panel from which the assay came is noted by the row color "panel." The six assays that were in two panels are labeled here as inflammatory. The samples are colored by their disease status and their bmiz value. In both heatmaps, rows and columns have been hierarchically clustered using Euclidean distances.* **Left:** *Raw NPX values.* **Right:** *Winsorized, z-score-transformed NPX values.*  ](./plots/NPX_heatmaps.png)
+
+<br>
+
+![**Figure 2. Heatmap of sample correlation matrix.** *Both rows and columns are samples; the heatmap is symmetric around the diagonal. Rows and Columns were clustered using Euclidean distances applied to the correlation matrix. Samples are labeled by their disease status and bmiz.*](./plots/NPX_sample_cormap.png)
+
+<br>
+
+![**Figure 3. Heatmap of NPX values, with samples arranged by disease then bmiz** *Winsorized, z-scaled data are shown, as in Figure 1. right*](./plots/NPX_heatmap_all_sorted_by_disease_bmiz.png)
+
+<br>
+
+### PCA
+
+The Winsorized, z-score-transformed NPX values were used to determine the principle components of the data, using the `prcomp` R function. These were used instead of raw data to avoid any individual protein assay from having excess leverage.
+
+The strong clustering by disease status was recapitulated in PCA, as the first principle component strongly associated with disease status (Figure 4). Additionally, the B-ALL samples are more dispersed than the control samples. 
+
+I tested which of the top 10 principle components correlated with bmiz. This was done by regressing each principle component against bmiz. The 10 p-values were corrected for multiple comparisons (BH), and at that point, the 5th and 9th principle components significantly (p.adjust < 0.05) associated with bmiz. Those two principle components are shown below, colored by bmiz (Figure 5). PC5, which explains 4% of the NPX data, explains 18% of the variation in bmiz (Figure 6). PC9 explains 2.4% of the NPX data and 9% of the variation in bmiz.
+
+The loadings (most important protein assays) for PC1, 5, and 9 are in Table 1. 
+
+<br>
+
+![**Figure 4. First two principle components of NPX data.** *Points are colored by disease status.* ](./plots/NPX_PCA_winsor.png){ width=60% }
+
+<br>
+
+![**Figure 5. Fifth and ninth principle components of NPX data.** *Points are colored by bmiz.* ](./plots/NPX_PCA_winsor_59_bmiz.png){ width=60% }
+
+<br>
+
+![**Figure 6. Scatterplots of principle components 5 and 9, and bmiz score.** ](./plots/NPX_PCA_vs_bmiz.png){ width=100% }
+
+<br>
+
+## Results: DEG testing and gene set enrichment
+
+These analyses were conducted in `NPX_DE_testing.R`
+
+The primary question was whether obesity influenced NPX expression, and whether this influence depended on whether the patient has B-ALL. I therefore began statistical testing by using a linear regression model, applied individually to each protein assay, that used both disease status (B-ALL vs. control) and bmiz category (`overweight = bmiz > 1` vs. `healthy = bmiz <= 1`) as explanatory variables. Additionally this model included an interaction term between disease status and bmiz category. Significant interaction terms indicate that NPX expression depends on bmiz differently in disease vs. control. After running each test, p-values were adjusted across all assays using Benjamini-Hochberg, using `FDR < 0.05` as the significance threshold. Only one assay had a significant interaction (Furin, p.adjust = 0.016) and another was close (NOMO, p.adjust = 0.054). Those two genes follow the same pattern: NPX expression values are higher for overweight control patients relative to healthy weight patients, BUT overweight B-ALL patients had lower NPX expression values than healthy weight B-ALL patients (Figure 7). 
+
+As is standard, when there are not significant interaction terms, the interaction term is removed and the statistical test is re-run without it. Now, we can ask, for each protein assay, whether disease status, or bmi category, influenced expression. Unsurprisingly given the unsupervised results, few of the protein assays were significantly affected by bmiz category, specifically four (Figure 8). In contrast, 128 protein assays differed significantly by disease category (Figure 9). Of these, 16 were downregulated in B-ALL patients at greater than one two-fold change, and 28 were upregulated (Figure 10). All significant assays are shown together in a heatmap (Figure 11). 
+
+To test whether the differences in NPX between B-ALL and control were associated with any annotated gene sets, I used gene set enrichment analysis (GSEA), using the `clusterProfiler` R package. Enrichment of any GO-Biological Processes gene sets of sizes between 10-140 genes were tested for using `GSEA,` with an exponent=1, on the signed -log10(p) gene list. Semantic simplification was performed on the initial result using `simplify`. This analysis yielded three different enriched gene sets with FDR < 0.05. These gene sets, and the NPX values of the leading edge genes which contributed to the enrichment are shown in Figure 12. 
+
+I conducted a similar analysis on the contrast between healthy and overweight patients, which yielded a single enriched gene set (Figure 12). 
+
+<br>
+
+![**Figure 7. NPX expression values for FURIN and NOMO1.** *These two genes' expression depended on weight differently in control vs. B-ALL patients.*](./plots/NPX_furin_nomo_interaction.png){ width=60% }
+ 
+<br>
+
+![**Figure 8. NPX expression values for the four protein assays which differed significantly by bmiz.** *The error bars are standard error of the mean.* ](./plots/NPX_swarm_bmi_significant.png)
+
+<br>
+
+![**Figure 9. Volcano plot for NPX differential expression between B-ALL vs. control.** *Large points are assays which were significant (p.adjust < 0.05) and had a abs(logFC) > 1*](./plots/NPX_volcano.png)
+
+<br>
+
+![**Figure 10. Ridgeplots for NPX assays.** *Shown are the assays which differed significantly between B-ALL vs. control, and which had abs(logFC) > 1.* ](./plots/NPX_ridgeplots_diff_over_logfc_1.png)
+
+<br>
+
+![**Figure 10. Heatmap for significant NPX assays.** Shown here are winsorized, scaled NPX data for the assays which differed significantly between B-ALL vs. control patients. *Columns have been arranged by disease status then by bmiz. Rows were clustered by hierarchical clustering.* ](./plots/NPX_heatmap_significant_assays_not_clustered.png)
+
+<br>
+
+![**Figure 11. Gene-set enrichment analysis applied to the differences between disease vs. control NPX values.** *(left) dotplot showing the enriched GO terms. Count refers to the number of genes contributing to the core enrichment. GeneRatio is the fraction of genes in the gene set which were enriched. (right) NPX values for the core genes which led to enrichment. Each row's genes are the core genes associated with the gene set in the dot plot. Note that there is overlap in the core genes between gene sets.*](./plots/NPX_gsea_disease.png)
+
+<br>
+
+![**Figure 12. *Gene-set enrichment analysis applied to the differences between healthy weight (bmi < 1) and overweight (bmi > 1) NPX values.** (left) dotplot showing the one enriched GO term.  (right) NPX values for the core genes which led to enrichment.* ](./plots/NPX_gsea_bmi.png)
+
+<br>
+
+## Supp: Data Tables
+
+
+```{r}
+tbl = read.table("./output/NPX_stats_and_loadings.tsv")
+tbl[,2:ncol(tbl)] = signif(tbl[,2:ncol(tbl)], 3)
+DT::datatable(tbl,
+              extensions = "Buttons",
+              options = list(
+                dom = 'Bfrtip',
+                buttons = c('copy', 'csv', "excel")
+    ))
+```
+**Table 1: Statistical analysis of NPX data and relevant principle components loadings.** There are separate logFC and adjusted p values for each contrast. disease is B-ALL vs. control, and bmi is bmiz > 1 vs. bmiz <= 1. the logFC are the difference in mean NPX values, because the NPX values have been pre-log-transformed by the O-Link machine. The three PC loadings are from the PCA. PC1 was most highly associated with disease, and PCs 5 and 9 with bmi. Loadings tell you how important that gene was for that principle component.  
+
+<br>
+
+```{r}
+tbl = read.table("./output/NPX_enrichment_table.tsv")
+tbl[,5:10] = signif(tbl[,5:10], 3)
+DT::datatable(tbl,
+              extensions = "Buttons",
+              options = list(
+                dom = 'Bfrtip',
+                buttons = c('copy', 'csv', "excel")
+    ))
+```
+**Table 2: Significantly enriched gene sets in the NPX disease and bmi contrasts.** These four gene sets were significantly enriched when performing gene set enrichment analysis of the GO-Biological Processes category. P-values were adjusted using BH corrections. The core enriched genes are the genes whose NPX logFC most contributed to enrichment of the gene set.
+
+<br>
+
+## Supp: Non-parametric assessment
+
+This analysis was conducted in the script:
+
+`NPX_parametric_vs_nonparametric.R`
+
+In an initial data exploration, it was clear that the data were not particularly normally distributed, with a number of outliers. This gave me concern that using parametric statistics might cause biased conclusions. Therefore, I compared a parametric (t-test) to a non-parametric (Wilcox sign-rank) approach when testing for the effect of disease on protein expression. The take-home is that the results overlap 92%, which is great, because taking a parametric approach lets us ask more complex statistical questions (such as is the effect of bmiz different in disease vs. control). The few differences which occurred are shown below, after a scatterplot of each tests' p-values. 
+
+<br>
+
+![**Comparison of p-values in t-test (parametric, x-axis) vs. Wilcox sign-rank (non-parametric, y-axis) approaches to testing for the effect of disease on protein expression.** Each point is a different protein assay. There are 135 assays which were significant in both tests, 86 assays which were not significant in either test, 8 assays which were only significant using the non-parametric test, and 10 assays which were only significant using the parametric test. ](./plots/NPX_compare_wilcox_lm.png)
+
+<br>
+
+![**Protein assays which differed by disease status by non-parametric tests only** These eight assays had p.adjust < 0.05 for the Wilcox sign-rank test but p.adjust > 0.05 for the t-test. This means their medians differ, but not their means. ](./plots/NPX_sig_in_wilcox_not_lm.png)
+
+<br>
+
+![**Protein assays which differed by disease status by parametric tests only** These eight assays had p.adjust < 0.05 for the t-test but p.adjust > 0.05 for the Wilcox sign-rank test. This means their means differed but not their medians. Long tails appear to be the cause of this.](./plots/NPX_sig_in_lm_not_wilcox.png)
+
+
+## Assay and Sample QC
+
+**Assay metadata**
+
+Three different panels of assays were tested:
+
+| Panel        | number of unique assays           | total assays  |
+| ------------- |:-------------:| -----:|
+| Olink Target 96 Inflammation(v.3024)      | 86 | 92 |
+| Olink Target 96 Oncology II(v.7005)      | 86     |   92 |
+| Olink Target 96 Metabolism(v.3405) | 92     |    92 |
+
+**Assay QC**
+
+OLink reports a limit of detection (LOD) for each protein assay, below which the NPX value cannot be differentiated from undetectable. The following proteins were below the LOD for all samples and were removed. 
+
+
+| below LOD |
+|:--------|
+| ARTN |  
+| Beta.NGF |
+| CCL28 |  
+| FGF.5 | 
+| GDNF | 
+| IL.15RA |  
+| IL2 | 
+| IL.20 |  
+| IL.20RA | 
+| IL.22.RA1 | 
+| IL33 |  
+| IL4 |  
+| LIF |  
+| MCP.3 | 
+| NRTN |  
+| NT.3 | 
+| SLAMF1 |
+| TSLP | 
+
+
+While most assays had detectable protein levels in all samples, quite a few were below detection for some samples. After later inspection, removing assays which had detectable protein in < 20 samples (approx 25% of samples) improved analysis. The removed proteins are shown in red below, as well as all assays with less than full detection. For downstream analysis, the NPX values below LOD were replaced with the LOD.
+
+<br>
+
+![**Protein assays with >= 1 sample below LOD.** Red assays were removed from the analysis. For the remaining assays, samples with NPX levels below LOD had their value replaced with LOD.](./plots/NPX_n_over_LOD_barplot.png){ width=60% }
+
+
+
+**Sample metadata**
+
+After removing bad samples (see below), there were 80 patient samples analyzed. Below is the distribution of analyzed samples into disease categories and bmi categories. The smallest sample are overweight B-ALL patients (7). 
+
+
+| | control | B-ALL |
+|-:|:-|:-|
+| **bmiz <= 1** | 13 | 32 | 
+| **bmiz > 1** | 28 | 7 | 
+
+
+**Sample QC**
+
+There were 7 samples with missing weight-related information (bmi). These samples were all B-ALL patients. They were retained for the analysis of control vs. B-ALL, but discarded for the bmiz analysis. 
+
+Three samples were removed because they failed OLink's QC in 2 panels (SX000007D4, SX00001FAD, SX00001EF9). Three other samples (SX000026E5, 130671, 231002) had one warning among the three panels; I kept these in but we could remove them. 
+
+
+
+# Epigenetics (Illumina EPIC array analysis)
+
+## Introduction 
+
+To analyze DNA methylation, Illumina EPIC arrays were used. EPIC quantifies methylation using an array-based fluorescent probe method. DNA is sheared and subjected to bi-sulfite conversion, then applied to the array. Methylated CpGs will bind uniquely to different probes than unmethylated CpGs, and this can be quantified using relative fluorescence. Therefore, two values are reported for each probe; these are converted into a fraction of methylation (= beta value) or "m-values" which are simply log-transformed beta values. 
+
+In these data, all samples were B-ALL. Therefore, the aim in this part of the project was to determine if weight status (bmiz) influenced DNA methylation, within B-ALL patients.
+
+Similar to the NPX analysis, these data were examined for an effect of bmiz in two ways: by unsupervised clustering, and by differential testing.
+
+**Takehome:** There is almost no epigenetic signal across the bmiz gradient: 25 CpGs (out of 700k) were significantly different between overweight and healthy weight patients. These CpGs (or a second, more lax test with 200+ CpGs) did not cause enrichment of any GO terms. 
+
+## Results: Hierarchical Clustering and PCA
+
+After sample removal due to failing EPIC QC metrics (see Sample QC below), there were 22 samples left. The m-values of the top 20k most variable CpGs were used as input for hierarchical clustering. These were centered and scaled per CpG to emphasize inter-sample differences. What is clear is that separation does not occur along bmi categorical or quantitative lines (Figure 1). Similarly, no obvious pattern occurs from left-to-right if we sort the columns by bmiz rather than clustering (Figure 2). In addition to plots showing the z-scaled m-values, I also calculated Pearson's R2 between samples and clustered these values (Figure 3). Of note, there is high inter-sample variability.  
+
+The PCA results yielded a similar picture to the hierarchical clustering: no real evidence of a bmiz effect on methylation (Figure 4-6), with perhaps the suggestion of a slight signal in principle component 5 (Figure 6). 
+
+<br>
+
+![ **Figure 1: Hierarchical clustering of EPIC methylation values.** *The samples which passed QC were subjected to hierarchical clustering applied to m-values that were z-scaled per CPG.*  ](../EPIC/plots/EPIC_heatmap_zscaled_20krows.png)
+
+<br>
+
+![ **Figure 2: Sorted heatmap of EPIC methylation values.** *This plot is just like Figure 1, but only the rows were clustered; the columns were sorted by bmiz.* ](../EPIC/plots/EPIC_heatmap_zscaled_20krows_sorted_cols.png)
+
+<br>
+
+![ **Figure 3: Clustering of sample-sample R2 values** *Pearson's R^2 were calculated between each pair of samples, and the resulting correlation matrix was subjected to hierarchical clustering. The average R2 over all pairs is 0.758 +- 0.087 (mean +- sd).* ](../EPIC/plots/EPIC_heatmap_sample_r2.png)
+
+<br>
+
+![**Figure 4: PCA results from EPIC methylation data; PCs 1-2** *None of the metadata clearly show a pattern, yet I left it there for visualization.* ](../EPIC/plots/EPIC_PCA12.png){ width=60% }
+
+<br>
+
+![**Figure 5: PCA results from EPIC methylation data; PCs 3-4** *None of the metadata clearly show a pattern, yet I left it there for visualization.* ](../EPIC/plots/EPIC_PCA34.png){ width=60% }
+
+<br>
+
+![**Figure 6: PCA results from EPIC methylation data; PCs 5-6**  ](../EPIC/plots/EPIC_PCA56.png){ width=60% }
+
+## Results: DEG testing and gene set enrichment
+
+The primary question was whether obesity influenced DNA methylation at any CpG. I tested this by applying a linear model with empirical Bayes variance shrinkage using the `limma` package. The model test the contrast of (`overweight = bmiz > 1` vs. `healthy = bmiz <= 1`) as the explanatory variable, and the m-vals (log-transformed beta values) as the response. There are 700k CpGs in the array. Applying an FDR < 0.05 threshold for significance, 1 CpG was significantly hypomethylated, and 23 hypermethylated, in overweight relative to healthy patients (Figure 7, 8). If we relax the threshold to FDR < 0.1, then there are 22 hypomethylated CpGs and 187 hyper. <br>
+
+While that is a small list, the CpGs could collectively be responding to a known biological process. Therefore, I conducted pathway enrichment of GO terms using the methylation-array specific over-representation analysis implemented in the `missMethyl` package, which uses a hypergeometric statistical test. This analysis takes into account the varying numbers of CpGs across genes. I tried three inputs: all CpGs with FDR < 0.1; CpGs with FDR < 0.1 and logFC < 0, and CpGs with FDR < 0.1 and logFC > 1. No GO terms were enriched in any analysis.
+
+![ **Figure 7. Methylation levels (beta values) for CpGs that differed between healthy vs. overweight B-ALL patients.** *Each dot is a different patient. The height of the bar is the arithmetic mean of the beta values.*  ](../EPIC/plots/EPIC_dmp_beta_vs_overweight.png)
+
+<br>
+
+![ **Figure 8. Heatmap of methylation levels (beta values) for CpGs that differed between healthy vs. overweight B-ALL patients.** *Columns have been sorted by bmiz. Rows were clustered. Only CpGs with FDR < 0.05 were included* ](../EPIC/plots/EPIC_heatmap_dmp_beta_vs_overweight.png)
+
+<br>
+
+```{r}
+x = read.table("../EPIC/output/EPIC_topcpgs.tsv")
+DT::datatable(x)
+```
+**Table 1. Genetic information on CpGs that differed between overweight and healthy weight with FDR < 0.1.** *This table was made by integrating the annotation information from the `IlluminaHumanMethylationEPICanno.ilm10b4.hg19` package with the statistical output from `limma`.*
+
+## QC: sample and CpG level
+
+Probe QC was implemented as described in the previous report. Briefly, CpG probes associated with sex chromosomes or SNPs were removed as well as probes which were not detected (~50k). Sex prediction was accurate. Quantile normalization was performed using the package `minfi`. Following `minfi`'s recommendations, samples with a median intensity < 10.5 were removed. As can be seen in the beta histograms, this removes samples with low signal-noise (peak-trough) distances (Figure 9). Removed samples also had less certainty in probe detection (Figure 10). Importantly, only one obese sample was removed this way, and since there were fewer overweight than healthy samples, removing a number of healthy samples did not reduce statistical power dramatically. 
+
+<br>
+
+![ **Figure 9. Beta values of each sample, colored by S:N threshold** *The threshold of 10.5 was decided by `minfi` authors based upon examination of multiple datasets.* ](../EPIC/plots/EPIC_qc_density_plot_diff_keeper_thresholds.png)
+
+<br>
+
+![ **Figure 10. average probe intensity and detectability by sample.** Samples are colored by their obesity status. ](../EPIC/plots/EPIC_qc_detP_and_log2_median_intensity_colored_by_obese.png)
