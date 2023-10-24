@@ -1,0 +1,173 @@
+---
+title: "EPIC array QC and clustering analysis"
+author: "Jeremy Chacón"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+This report shows quality control metrics, suggested samples to drop, the results from hierarchical clustering and PCA, and differentially-methylated probe analysis.
+
+The goal of analyzing the EPIC methylation array data was to determine if there are differences between obese and healthy-weight B-ALL patients.
+
+Weight was analyzed two ways:
+
+1. Using "bmiz"
+2. Using categories
+
+**Some important take-homes:**
+
+1. There are no principle components that separate samples based upon obesity. Similarly, the obese patients do not cluster together in unsupervised hierarchical clustering. 
+
+2. There is a gradient of quality across the samples. At the suggested quality threshold, ~40% of samples are recommended for removal. However, this only included 1 obese sample, so I used the default rather than including lower quality samples. 
+
+3. When differentially-methylated probes (DMPs) are tested for along a gradient of bmiz, no significant probes are found. When the data are instead put into categories (healthy = healthy + overweight, vs. obese = obese + severely obese), 15 differentially-methylated probes are found. 
+
+**Recommendation:** 
+
+Given the lack of separation between healthy and obese samples, and small number of DMPs found, it is unlikely that further analysis will yield new insights, and I recommend halting the EPIC array analysis at this step. 
+
+# Results
+
+EPIC methylation array data was loaded into R using the minfi package. The tube control sample, and the samples lacking "bmicat" data, were removed. 
+
+## QC -- sex prediction
+
+One form of QC is to determine whether predicting sex based upon methylation of X and Y probes matches stated sex. Sex prediction is based upon finding the median methylation status of all probes targeting the X and Y chromosomes. If the median methylation of Y-associated probes are two orders of magnitude less than X-associated probes, the sample is predicted to be female. Here, sex prediction successfully matched all but one stated sex, and the mismatch was right on the border. 
+
+![](../plots/EPIC_qc_sex_prediction.png)
+
+## QC -- average probe intensity
+
+The primary quality metric used to disclude samples is the average (log2) probe intensity across all probes. The minfi package suggests a lower bound of log2(intensity) > 10.5 for keeping samples. As seen in the following graph, this would disclude a large number of samples.
+
+![](../plots/EPIC_qc_plotqc.png)
+To see whether we should accept a lower threshold in order to retain sufficient samples for statistical testing, I added another piece of QC data and also plotted the points based upon their weight category, specifically, bmiz > 1.8, which separates the obese patients from overweight. The other piece of QC data plotted is the average probe detection p-value, which should be very low on average (suggested < 0.01). 
+
+The important thing to note is that despite the suggested threshold removing a large number of samples, all but one of the obese samples are retained. Therefore, I moved forwards with the recommended threshold. Note that the samples were not removed until after examining normalization forms, which is standard.
+
+![](../plots/EPIC_qc_detP_and_log2_median_intensity_colored_by_obese.png)
+
+## Normalization
+
+I tested two different common forms of across-sample normalization: quantile normalization and "noob" normalization. Quantile normalization tends to work best when inter-sample differences are minor, and noob normalization tends to work best when inter-sample differences are major. In this case, quantile normalization performed better, in the sense that the distributions of beta values overlap more after this form of normalization. This can be seen in the following beta value distribution plots. Beta values are, roughly, proportional to the methylation status, with 0 = fully unmethylated and 1 = fully methylated. Ideally, there are two tall humps at the extremes and a very low trough in the middle. 
+
+Since quantile normalization caused the greatest improvement in similarity of beta distributions across samples, downstream analysis used quantile normalized values. 
+
+![](../plots/EPIC_densityplot_normalization_effect_on_beta.png)
+
+## Relationship between the QC threshold and beta distributions
+
+The next plot shows the same quantile-normalized beta distribution as in the previous plot, but with the samples colored by whether they would be included using minfi's default threshold. One can see that the samples with the smallest difference between peaks and troughs are discarded. 
+
+![](../plots/EPIC_qc_density_plot_diff_keeper_thresholds.png)
+
+At this point, the samples which didn't pass QC were discarded.
+
+**Probe filtering**
+
+Probes were removed if they met any of the following conditions:
+
+1. probes which couldn't be detected at p < 0.01 in all samples (~50k probes)
+2. probes associated with known SNPs (~ 1000 probes)
+3. probes on sex chromosomes (~3% of probes)
+
+## Hierarchical clustering and PCA
+
+The next series of plots were made after discarding the poor samples shown earlier. The overall take-home is that healthy samples do not separate from the obese samples. Additionally, other pieces of metadata (age, sex, From) did not visually correlate with principle components. 
+
+### Hierarchical clustering
+
+The following hierarchical clustering plot was made from a sample correlation matrix. M values (logarithm of beta values) were correlated between each pair of samples with Pearson's correlation, then squared to generate R^2 values, which are represented by the cell color. This matrix was clustered using euclidean distances, which produced the tree seen. Finally, the potentially relevant annotations were plotted above the clustering heatmap. 
+
+The most important thing to note is that the there is not a very clear clustering of samples by bmiz. 
+
+![](../plots/EPIC_heatmap_sample_r2.png)
+
+### PCA
+
+In general, there is little to be learned from the following PCA plots that was not apparent in the hierarchical clustering. I show four PCA plots, to show the first 8 principle components. When making this report, I colored the points by all possible metadata (not shown). After finding no clear patterns, I chose to plot the same metadata on each PC plot: age, bmiz, and sex. These plots used the 50k most variable cross-sample probes to calculate the principle components. 
+
+**Principle components 1 and 2:**
+
+None of the sample metadata clearly associate with PC1. The second principle component seems largely to separate two samples from the others. Nothing in the metadata suggested anything unusual about these two samples. 
+
+![](../plots/EPIC_PCA12.png)
+
+**Principle components 3 and 4:**
+
+Here is probably the closest association between the metadata of interest and PCs, with both PC3 and 4 roughly separating by bmiz/age. 
+
+![](../plots/EPIC_PCA34.png)
+
+**Principle components 5 and 6:**
+
+![](../plots/EPIC_PCA56.png)
+
+**Principle components 7 and 8:**
+
+
+![](../plots/EPIC_PCA78.png)
+
+
+
+
+## Differentially-methlyated probe analysis
+
+I tested for differentially-methylated probes two different ways:
+
+1) regression-like, examining a relationship between methylation and bmiz.
+2) t-test-like, examining a relationship between methylation and the contrast of healthy vs. obese. 
+
+In each case, a linear model with m values as the response variable and variance shrinking using empirical Bayes was used, as is standard. This was done with limma. p-values were adjusted using Benjamini-Hochberg multiple comparisons corrections. In all cases, the "From" variable was included as a covariate. I did not include "sex" as a covariate because probes on sex chromosomes were removed, and I did not include "slide" as a covariate because it appeared to have no impact. 
+
+In the regression-like approach, no probes significantly associated with bmiz.  Here are the top 25 relationships by p-value, which clarify why nothing significant was found (i.e. there are no tight relationships). The smallest adjusted p-value in this analysis was 0.6. 
+
+![](../plots/EPIC_dmp_beta_vs_bmiz.png)
+
+For the categorical approach, I combined "obese" and "severely obese" into "obese," then combined "healthy weight" and "overweight" into "healthy," and dropped the "underweight" samples. 
+
+Here is the relationship between those categories and bmiz:
+
+![](../plots/EPIC_stats_cat_vs_bmicat_vs_bmiz.png)
+
+This analysis yielded one DMP which had lower methylation in obese patients, and 14 which had higher methylation in obese patients. 
+
+![](../plots/EPIC_dmp_obese_vs_healthy_contrast.png)
+
+The following table shows the annotation metadata for those probes:
+
+```{r}
+x = structure(list(Name = c("cg00551609", "cg20996351", "cg05044134", 
+                                   "cg13369325", "cg01730970", "cg26069016", "cg26857911", "cg09338302", 
+                                   "cg13298859", "cg15900609", "cg27005794", "cg05713954", "cg13147822", 
+                                   "cg06731639", "cg26082174"), chr = c("chr2", "chr1", "chr2", 
+                                                                        "chr6", "chr1", "chr20", "chr19", "chr7", "chr7", "chr10", "chr2", 
+                                                                        "chr16", "chr3", "chr16", "chr14"), pos = c(74214662L, 27687232L, 
+                                                                                                                    98703433L, 5994956L, 27687074L, 50418305L, 18063041L, 1325757L, 
+                                                                                                                    2551996L, 98101404L, 109746251L, 49518536L, 168864313L, 50699167L, 
+                                                                                                                    105444897L), strand = c("-", "+", "-", "+", "+", "+", "+", "-", 
+                                                                                                                                            "+", "+", "-", "+", "+", "-", "+"), UCSC_RefGene_Name = c("", 
+                                                                                                                                                                                                      "MAP3K6", "VWA3B", "", "MAP3K6", "SALL4", "KCNN1", "", "LFNG", 
+                                                                                                                                                                                                      "", "LOC100287216;SH3RF3", "", "MECOM;MECOM;MECOM;MECOM;MECOM;MECOM;MECOM", 
+                                                                                                                                                                                                      "", "AHNAK2"), UCSC_RefGene_Group = c("", "Body", "TSS200", "", 
+                                                                                                                                                                                                                                            "Body", "Body", "5'UTR", "", "TSS200", "", "Body;1stExon", "", 
+                                                                                                                                                                                                                                            "TSS1500;Body;1stExon;5'UTR;TSS1500;TSS1500;5'UTR", "", "TSS1500"
+                                                                                                                                                                                                      ), Relation_to_Island = c("S_Shelf", "Island", "Island", "Island", 
+                                                                                                                                                                                                                                "Island", "Island", "Island", "N_Shelf", "OpenSea", "OpenSea", 
+                                                                                                                                                                                                                                "Island", "OpenSea", "Island", "OpenSea", "Island"), Regulatory_Feature_Group = c("Promoter_Associated", 
+                                                                                                                                                                                                                                                                                                                  "", "Unclassified", "", "", "", "Unclassified", "", "", "", "", 
+                                                                                                                                                                                                                                                                                                                  "Unclassified", "", "Promoter_Associated", "Unclassified")), class = "data.frame", row.names = c("cg00551609", 
+                                                                                                                                                                                                                                                                                                                                                                                                                   "cg20996351", "cg05044134", "cg13369325", "cg01730970", "cg26069016", 
+                                                                                                                                                                                                                                                                                                                                                                                                                   "cg26857911", "cg09338302", "cg13298859", "cg15900609", "cg27005794", 
+                                                                                                                                                                                                                                                                                                                                                                                                                   "cg05713954", "cg13147822", "cg06731639", "cg26082174"))
+
+DT::datatable(x)
+
+
+```
+
+
